@@ -15,7 +15,9 @@ from config.settings import settings
 from question_generator.question_generation_pipeline import QuestionFullGenerationPipeline
 from services.question_bank_service import QsBankService
 from services.redis_service import RedisService
-from redis.redis_client import redis_client
+from redis_connection.redis_client import redis_client
+from db.mongo import MongoDb
+from services.redis_event_service import RedisEventService
 
 #---- Loading ALL Infrastructure Details ------
 #---- Background --------
@@ -41,33 +43,54 @@ class MCPApplicationContainer:
         self.redis = redis_client
 
         # ==================================================
-        # 2. Services
+        # 2. MongoDB
+        # ==================================================
+        self.db = MongoDb()
+
+        # ==================================================
+        # 3. Services
         # ==================================================
         self.redis_service = RedisService(redis_client=self.redis)
+        self.event_service = RedisEventService(redis_client=self.redis)
+
+         # =================================================
+        # 4. Question Bank Generation
+        # =================================================
+        qs_gen = QuestionFullGenerationPipeline(db=self.db)
+
+        self.question_bank_gen_service = QsBankService(db = self.db,
+                                                    qs_generator=qs_gen)
         
+
         # ==================================================
-        # 3. Infrastructure and Background Job System
+        # 5. Background Job System
         # ==================================================
-        
         self.job_manager = JobManager(redis_service=self.redis_service)
-        
+
+        # =================================================
+        # 6. Worker Registry
+        # =================================================
+        self.worker_registry = WorkerRegistry()
+
+        # =================================================
+        # 7. Workers
+        # =================================================
         self.qs_gen_worker = QsBankWorker(question_service=self.question_bank_gen_service,
                                             job_manager=self.job_manager,
                                             redis_service=self.redis_service,
                                             event_service=self.event_service)
 
-        self.worker_registry = WorkerRegistry()
-        
         self.worker_registry.register(task_name="create_question_bank",
                                         worker=self.qs_gen_worker)
 
+        # =================================================
+        # 8. Background Executor
+        # =================================================
         self.background_executor = BackgroundExecutor(registry=self.worker_registry)
         
-        qs_gen = QuestionFullGenerationPipeline(db=self.db)
-
-        self.question_bank_gen_service = QsBankService(db = self.db,
-                                                        qs_generator=qs_gen)
-
+        # =================================================
+        # 9. MCP Tools
+        # =================================================
         self.get_question_bank_tool = GetQuestionBankTool(qs_service=self.question_bank_gen_service,
                                                           job_manager=self.job_manager,
                                                           executor=self.background_executor)
