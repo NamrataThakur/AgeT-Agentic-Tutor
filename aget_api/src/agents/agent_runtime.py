@@ -37,9 +37,9 @@ from data_models.conversation_context import ConversationContext
 #     → SessionMemory + evaluation_result + conversation_context + prompt
 
 class AgentRuntime:
-    def __init__(self):
-        self.prompt_manager = PromptService()
-        self.context_service = ContextService()
+    def __init__(self, prompt_service : PromptService, context_service : ContextService):
+        self.prompt_manager = prompt_service
+        self.context_service = context_service
 
 
     def build_common_context(self, state : AgentState, task : A2ATask) -> AgentContext:

@@ -17,11 +17,15 @@ from data_models.a2a_task import A2ATask
 from transport.local_transport import LocalTransport
 
 class ExecutorAgent:
-    def __init__(self):
-        self.agent_registry = AgentRegistry()
-        self.agent_runtime = AgentRuntime()
-        self.transport = LocalTransport(registry=self.agent_registry, runtime=self.agent_runtime)
+    def __init__(self, transport : LocalTransport):
 
+        self.transport = transport 
+
+        # self.agent_registry = registry
+        # self.agent_runtime = runtime
+        # self.transport = LocalTransport(registry=self.agent_registry, runtime=self.agent_runtime)
+        
+        
     async def execute(self, state : AgentState):
 
         # Step 1: Prepare ExecutionRuntime --> Tracing + Middleware
