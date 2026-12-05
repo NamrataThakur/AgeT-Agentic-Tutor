@@ -11,6 +11,9 @@ import chainlit as cl
 
 @cl.on_window_message
 async def handle_message(payload: str):
+    current_interview_id = cl.user_session.get("interview_id")
+    current_user_id = cl.user_session.get("user_id")
+
     print("Payload received from UI..!")
 
     try:
@@ -33,11 +36,15 @@ async def handle_message(payload: str):
         if not interview_id:
             raise ValueError(f"Interview Id cannot be empty..!")
 
+        if not user_id:
+            raise ValueError(f"User Id cannot be empty ..!")
+
+        if current_interview_id != interview_id or current_user_id != user_id:
+            raise ValueError(f"SSE result received is NOT for the current interview and user.")
+
         if not job_id:
             raise ValueError(f"Job Id cannot be empty ..!")
 
-        if not user_id:
-            raise ValueError(f"User Id cannot be empty ..!")
 
         await show_continue(interview_id=interview_id,
                             user_id=user_id, 
