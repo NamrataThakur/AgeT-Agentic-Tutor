@@ -5,6 +5,9 @@
 
 AgeT combines **LLMs, LangGraph-based agent orchestration, GraphRAG, semantic retrieval, structured question banks, memory, and MCP-based capabilities** to create interviews that are context-aware, adaptive, and technically consistent.
 
+
+AgeT is a Knowledge-Grounded Agentic Framework for Adaptive Interview Assessment. It uses multiple knowledge graph representations, hybrid GraphRAG retrieval, constrained question generation, deterministic concept validation, hierarchical agent orchestration and persistent learner memory. It also includes a global question-bank lifecycle management system that supports independent interview inventories and dynamic regeneration.
+
 ### Key Capabilities
 
 * **Agentic Interview Orchestration** — Coordinates specialized agents through a LangGraph-based workflow for planning, questioning, evaluation, and interview progression.
