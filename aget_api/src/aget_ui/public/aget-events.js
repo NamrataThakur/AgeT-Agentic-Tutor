@@ -1,6 +1,86 @@
+//This JS file does two things:
+// 1. Connect to FastAPI SSE Endpoint
+// 2. Displays a message "Job Completed" and sends the event to chainlit through window.postMessage()
+ 
 (function () {
 
     let eventSource = null;
+
+
+    // ============================================================
+    // Configuration
+    // ============================================================
+
+    const FASTAPI_URL = "http://localhost:8000";
+
+
+    // ============================================================
+    // Show browser notification
+    // ============================================================
+
+    function showNotification(message) {
+
+        const existing =
+            document.getElementById(
+                "aget-job-notification"
+            );
+
+        if (existing) {
+            existing.remove();
+        }
+
+
+        const notification =
+            document.createElement("div");
+
+
+        notification.id =
+            "aget-job-notification";
+
+
+        notification.innerText =
+            message;
+
+
+        notification.style.position =
+            "fixed";
+
+        notification.style.bottom =
+            "20px";
+
+        notification.style.right =
+            "20px";
+
+        notification.style.padding =
+            "12px 18px";
+
+        notification.style.borderRadius =
+            "8px";
+
+        notification.style.zIndex =
+            "99999";
+
+        notification.style.background =
+            "#1f2937";
+
+        notification.style.color =
+            "white";
+
+
+        document.body.appendChild(
+            notification
+        );
+
+
+        setTimeout(
+            function () {
+
+                notification.remove();
+
+            },
+            5000
+        );
+    }
 
 
     // ============================================================
@@ -12,7 +92,7 @@
         if (!interviewId) {
 
             console.error(
-                "Cannot connect SSE: interview_id is missing."
+                "SSE: interview_id is missing."
             );
 
             return;
@@ -20,21 +100,22 @@
 
 
         console.log(
-            "Connecting SSE for:",
+            "Connecting SSE:",
             interviewId
         );
 
 
-        // Close an existing connection
+        // Close previous connection
         if (eventSource) {
 
             eventSource.close();
+
             eventSource = null;
         }
 
 
         const url =
-            `http://localhost:8000/events/${encodeURIComponent(interviewId)}`;
+            `${FASTAPI_URL}/events/${encodeURIComponent(interviewId)}`;
 
 
         eventSource =
@@ -50,7 +131,7 @@
             function (event) {
 
                 console.log(
-                    "Job completed:",
+                    "SSE job.completed:",
                     event.data
                 );
 
@@ -59,20 +140,33 @@
                     JSON.parse(event.data);
 
 
-                /*
-                 * Do NOT call /resume here.
-                 *
-                 * Just notify the Chainlit/browser layer
-                 * that the background job is complete.
-                 */
+                // ------------------------------------------------
+                // 1. Browser displays notification
+                // ------------------------------------------------
 
-                window.dispatchEvent(
-                    new CustomEvent(
-                        "aget-job-completed",
-                        {
-                            detail: data
-                        }
-                    )
+                showNotification(
+                    "Background job completed."
+                );
+
+
+                // ------------------------------------------------
+                // 2. Browser → Chainlit
+                // ------------------------------------------------
+                //
+                // Chainlit frontend receives this window message
+                // and forwards it to @cl.on_window_message.
+                //
+
+                window.postMessage(
+                    {
+                        type:
+                            "aget-job-completed",
+
+                        data:
+                            data
+                    },
+
+                    window.location.origin
                 );
             }
         );
@@ -87,7 +181,7 @@
             function (event) {
 
                 console.log(
-                    "Job failed:",
+                    "SSE job.failed:",
                     event.data
                 );
 
@@ -96,13 +190,23 @@
                     JSON.parse(event.data);
 
 
-                window.dispatchEvent(
-                    new CustomEvent(
-                        "aget-job-failed",
-                        {
-                            detail: data
-                        }
-                    )
+                showNotification(
+                    "Background job failed."
+                );
+
+
+                // Browser → Chainlit
+
+                window.postMessage(
+                    {
+                        type:
+                            "aget-job-failed",
+
+                        data:
+                            data
+                    },
+
+                    window.location.origin
                 );
             }
         );
@@ -124,35 +228,49 @@
 
 
     // ============================================================
-    // Called when Chainlit wants SSE connection established
+    // Receive SSE connection instruction
+    // ============================================================
+    //
+    // Chainlit sends this message when the background job starts.
+    //
+    // Chainlit -> browser:
+    //
+    // {
+    //     type: "aget-connect-sse",
+    //     interview_id: "..."
+    // }
+    //
     // ============================================================
 
     window.addEventListener(
-        "aget-connect-sse",
+        "message",
         function (event) {
 
-            const interviewId =
-                event.detail.interview_id;
+            const message =
+                event.data;
 
 
-            connectSSE(
-                interviewId
-            );
+            if (!message) {
+                return;
+            }
+
+
+            if (
+                message.type ===
+                "aget-connect-sse"
+            ) {
+
+                console.log(
+                    "Received SSE connection request:",
+                    message.interview_id
+                );
+
+
+                connectSSE(
+                    message.interview_id
+                );
+            }
         }
     );
-
-
-    // ============================================================
-    // Expose function so the Chainlit frontend can start SSE
-    // ============================================================
-
-    window.agetConnectSSE =
-        function (interviewId) {
-
-            connectSSE(
-                interviewId
-            );
-        };
-
 
 })();
