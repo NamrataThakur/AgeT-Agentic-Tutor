@@ -81,6 +81,7 @@ class QuestionAgentContextBuilder(BaseContextBuilder):
                                                 "question" : qs["question"]["question"],
                                                 "difficulty" : qs["difficulty"],
                                                 "bucket_name" : qs["bucket_name"],
+                                                "bucket_id" : qs["bucket_id"],
                                                 "primary_concept" : qs["question"]["primary_concept"],
                                                 "secondary_concepts" : qs["question"]["secondary_concepts"],
                                                 "answer_text" : qs["question"]["reference_answer"]["answer_text"],

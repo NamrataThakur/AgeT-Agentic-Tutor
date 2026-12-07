@@ -26,8 +26,10 @@ class RedisService:
 
         if content_type == "interview":
             composite_key = f"interview-episode:{user_id}:{interview_id}"
-        else:
+        elif content_type == "resume":
             composite_key = f"resume-episode:{user_id}:{interview_id}"
+        else:
+            composite_key = f"bucket-snapshot-episode:{user_id}:{interview_id}"
 
         return composite_key
 
@@ -98,7 +100,77 @@ class RedisService:
 
         return result > 0
 
+
+    async def get_bucket_snapshot(self, interview_id : str, user_id: str, context_model : type[BaseModel]) -> BaseModel | None:
+            """
+            Get the Bucket Snapshot for this user and interview (saved in the redis)
+            for graph hydration process of the provided user and interview episode
+            This is called from "memory_loader" node
+            """
     
+            composite_key = self.create_composite_key(interview_id=interview_id, 
+                                                      user_id=user_id,
+                                                      content_type = "bucket")
+    
+            redis_data = await self.redis.hgetall(composite_key)
+    
+            if not redis_data:
+                return None
+    
+            data = {
+                key : json.loads(value)
+                for key, value in redis_data.items()
+            }
+    
+            model = context_model.model_validate(data)
+    
+            return model
+
+    
+    async def save_bucket_snapshot(self, user_id: str, interview_id: str, context: BaseModel):
+        """
+        Save the bucket bank snapshot for a particular user and an interview
+        This is called from "memory_update" and "knowledge_service".
+        """
+
+        composite_key = self.create_composite_key(interview_id=interview_id, 
+                                                user_id=user_id,
+                                                content_type ="bucket")
+        
+        if not context:
+            raise ValueError("Context to be saved CANNOT be None..!")
+        
+        data = context.model_dump()
+
+        redis_data = {
+            key : json.dumps(value)
+            for key, value in data.items()
+        }
+
+        await self.redis.hset(composite_key, mapping = redis_data)
+
+        return f"Bucket Snapshot for User - {user_id} Saved to Redis..!"
+         
+
+    async def register_active_interview_snapshot(self, interview_id: str, user_id: str, topic_id: str):
+        """
+        Register the active interviews with their user ids for a particular topic
+        This is called from "knowledge_service" node.
+        """
+
+        # Redis key for the interview's bucket snapshot:
+        snapshot_key = self.create_composite_key(interview_id=interview_id, 
+                                                user_id=user_id,
+                                                content_type ="bucket")
+
+        # Redis Set containing all active interview snapshots for this topic
+        active_interview_key = f"topic:active_interviews:{topic_id}"
+
+        await self.redis.sadd(active_interview_key,snapshot_key )
+
+        return f"Bucket Snapshot for User - {user_id} Added to Active Interviews Set in Redis..!"
+
+        
     async def get_resumeState(self, interview_id : str, user_id : str, context_model : type[BaseModel])-> BaseModel | None:
         """
         Get the resume state (saved in the redis) for graph hydration process 
