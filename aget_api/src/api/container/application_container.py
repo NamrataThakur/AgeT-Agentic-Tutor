@@ -14,7 +14,7 @@ if parent_dir not in sys.path:
 from config.settings import settings
 
 from db.mongo import MongoDb
-from redis.redis_client import redis_client
+from redis_connection.redis_client import *
 
 #---- Loading ALL Services ------
 from services.context_service import ContextService
@@ -27,6 +27,7 @@ from services.question_bank_service import QsBankService
 from services.redis_event_service import RedisEventService
 from services.summary_service import SummaryService
 from services.redis_service import RedisService
+from application.interview_service import InterviewService
 
 #---- Loading ALL Context Builders ------
 from context_builder.base_context_builder import BaseContextBuilder
@@ -43,6 +44,9 @@ from transport.local_transport import LocalTransport
 
 #---- Loading Question Bank Generator ------
 from question_generator.question_generation_pipeline import QuestionFullGenerationPipeline
+from bucket_generator.bucket_health_checker import BucketHealthChecker
+from modules.speech_to_text import SpeechToText
+from app_tools.topic_detection import TopicDetection
 
 #---- Loading ALL Agents ------
 from agents.agent_registry import AgentRegistry
@@ -168,13 +172,22 @@ class ApplicationContainer:
 
         self.summary_service = SummaryService(runtime=self.agent_runtime,
                                               registry=self.agent_registry)
-        
+
+        self.question_bank_gen_service = QsBankService(db = self.db)
+
+        #To Do this Properly:
+        bucket_service = BucketHealthChecker(threshold= settings.BUCKET_MIN_THRESHOLD)
+
         self.memory_service = MemoryService(redis_service=self.redis_service,
                                             db_service=self.mongo_service,
-                                            summary_service=self.summary_service)
+                                            summary_service=self.summary_service,
+                                            question_bank_service=self.question_bank_gen_service)
 
         self.event_service = RedisEventService(redis_client=self.redis)
+        self.speech_to_text_processing = SpeechToText()
+        self.topic_detector = TopicDetection()
 
+        #--- Question Bank Generation is a part of Knowledge MCP, hence will be intialised inside MCP App Container:
         # qs_gen = QuestionFullGenerationPipeline(db=self.db)
         # self.question_bank_gen_service = QsBankService(db = self.db,
         #                                                qs_generator=qs_gen)
@@ -187,6 +200,98 @@ class ApplicationContainer:
         
         self.knowledge_service = KnowledgeService(mcp_client=self.mcp_client,
                                                   redis_service=self.redis_service)
+
+        # ==================================================
+        # 9. Infrastructure for Events Consumer and SSE
+        # ==================================================
+        self.sse_manager = ServerSentEventManager()
+        self.event_handler = EventHandler(sse_manager=self.sse_manager)
+        self.event_consumer = RedisEventConsumer(event_service=self.event_service,
+                                                 event_handler=self.event_handler)
+
+        # ==================================================
+        # 10. Initialising the graph nodes
+        # ==================================================
+        self.initialize_graph_nodes()
+
+        # ==================================================
+        # 10. Creating the graph workflow
+        # ==================================================
+        self.graph_builder = GraphBuilder(nodes=self.graph_nodes)
+        self.graph_compiled = self.graph_builder.create_workflow_graph().compile()
+        self.graph_builder.print_graph(graph=self.graph_compiled)
+
+        self.interview_service = InterviewService(compiled_graph=self.graph_compiled)
+
+
+        self.is_started = False
+
+
+
+    def initialize_graph_nodes(self):
+
+        self.input_processing_node = InputProcessingNode(speech_module = self.speech_to_text_processing)
+        
+        self.intent_detector_node = IntentDetectorNode(intent_detection_agent=self.intent_detector_agent,
+                                                       topic_detector=self.topic_detector)
+        
+        self.memory_loader_node = MemoryManagerNode(memory_service=self.memory_service)
+
+        self.failure_handler_node = FailureHandlerNode(recovery_service=self.failure_handler_service)
+
+        self.planner_node = PlannerNode(planner=self.planner_agent, policy=self.plan_policy)
+
+        self.executor_node = ExecutorNode(executor_agent=self.executor_agent)
+
+        self.knowledge_service_node = KnowledgeServiceNode(knowledge_service=self.knowledge_service)
+
+        self.memory_update_node = MemoryUpdateNode(memory_service=self.memory_service)
+
+        self.graph_nodes = {
+
+           "input_processing": self.input_processing_node,
+           "intent_detection": self.intent_detector_node,
+           "knowledge_service": self.knowledge_service_node,
+           "memory_loader": self.memory_loader_node,
+           "failure_handler": self.failure_handler_node,
+           "planner": self.planner_node,
+           "executor": self.executor_node,
+           "memory_update": self.memory_update_node
+        }
+
+
+    async def startup(self):
+        if self.is_started:
+            return
+
+        # ---------------------------------------------
+        # Event consumer
+        # ---------------------------------------------
+        await self.event_consumer.start()
+
+        self.is_started = True
+        print("AgeT Application Container Started..!")
+
+        
+
+    async def shutdown(self):
+        if not self.is_started :
+            return
+
+        #Close the MongoDB Connection:
+        self.db.close()
+
+        #Close the Redis Connection:
+        await redis_close()
+
+        #Close the SSE Queue:
+        await self.event_consumer.stop()
+
+        self.is_started = False
+        print("AgeT Application Container Stopped..!")
+
+        
+
 
         
 
