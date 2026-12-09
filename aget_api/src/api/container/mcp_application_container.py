@@ -14,6 +14,11 @@ if parent_dir not in sys.path:
 from config.settings import settings
 from question_generator.question_generation_pipeline import QuestionFullGenerationPipeline
 from services.question_bank_service import QsBankService
+from services.bucket_service import BucketService
+from bucket_generator.bucket_regeneration_pipeline import BucketRegenerationPipeline
+from bucket_generator.global_bucket_creation import GlobalBucketCreation
+from bucket_generator.bucket_health_checker import BucketHealthChecker
+from question_generator.save_question_bank import QuestionBankSave
 from services.redis_service import RedisService
 from redis_connection.redis_client import redis_client
 from db.mongo import MongoDb
@@ -48,18 +53,34 @@ class MCPApplicationContainer:
         self.db = MongoDb()
 
         # ==================================================
-        # 3. Services
+        # 3. Bucket Specific Objects:
+        # ==================================================
+        self.bucket_creator = GlobalBucketCreation()
+        bucket_regen = BucketRegenerationPipeline(db = self.db)
+        bucket_health_checker = BucketHealthChecker(threshold = settings.BUCKET_MIN_THRESHOLD)
+        question_saver = QuestionBankSave(db = self.db)
+
+        # ==================================================
+        # 4. Services
         # ==================================================
         self.redis_service = RedisService(redis_client=self.redis)
         self.event_service = RedisEventService(redis_client=self.redis)
+        self.bucket_service = BucketService(db = self.db, 
+                                            bucket_creator = self.bucket_creator,
+                                            bucket_regenerator = bucket_regen,
+                                            health_checker = bucket_health_checker,
+                                            question_saver = question_saver)
 
-         # =================================================
+        # =================================================
         # 4. Question Bank Generation
         # =================================================
-        qs_gen = QuestionFullGenerationPipeline(db=self.db)
+        qs_gen = QuestionFullGenerationPipeline(db=self.db, 
+                                                bucket_service=self.bucket_service, 
+                                                question_saver=question_saver)
 
         self.question_bank_gen_service = QsBankService(db = self.db,
-                                                    qs_generator=qs_gen)
+                                                    qs_generator=qs_gen,
+                                                    bucket_service=self.bucket_service)
         
 
         # ==================================================

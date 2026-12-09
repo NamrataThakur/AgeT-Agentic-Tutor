@@ -16,7 +16,7 @@ from data_models.concept_bucket_global import GlobalConcepBucket
 from config.settings import settings
 
 class BucketHealthChecker:
-    def __init__(self, threshold = settings.BUCKET_THRESHOLD ):
+    def __init__(self, threshold = settings.BUCKET_MIN_THRESHOLD ):
         self.threshold = threshold
 
     async def get_bucket_health_report(self, bucket_details : Dict):
@@ -36,7 +36,7 @@ class BucketHealthChecker:
                 obj = {
                     "bucket_id" : b_id,
                     "bucket_name" : b_name,
-                    "level" : unhealthy_level
+                    "count" : unhealthy_level
                 }
                 unhealthy_bucket.append(obj)
 
@@ -45,7 +45,7 @@ class BucketHealthChecker:
                 obj = {
                     "bucket_id" : b_id,
                     "bucket_name" : b_name,
-                    "level" : healthy_level
+                    "count" : healthy_level
                 }
                 healthy_bucket.append(obj)
 
