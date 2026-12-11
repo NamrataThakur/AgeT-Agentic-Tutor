@@ -17,7 +17,7 @@ class GlobalBucketCreation:
     def __init__(self):
         pass
 
-    async def create_global_bucket(self, topic_id : str, bucket_info: list, question_bank : list) -> GlobalConcepBucket:
+    async def create_update_global_bucket(self, topic_id : str, bucket_info: list, question_bank : list) -> GlobalConcepBucket:
 
         dem_bucket = {
                         buc["bucket_name"] : buc["bucket_id"] 
@@ -46,6 +46,9 @@ class GlobalBucketCreation:
             bucket_info = {
                 "bucket_id" : bucket_id,
                 "bucket_name" : bucket_name,
+                # "easy_qs_count" : counts["easy"],
+                # "medium_qs_count" : counts["medium"],
+                # "hard_qs_count" : counts["hard"],
                 "count" : counts
             }
 

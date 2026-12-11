@@ -19,9 +19,10 @@ if parent_dir not in sys.path:
     sys.path.append(parent_dir)
 
 from embeddings.embedders import EmbeddingsCreator
+from db.mongo import MongoDb
 
 class Retriever:
-    def __init__(self, db : MongoClient, embed_model_type = "openai"):
+    def __init__(self, db : MongoDb, embed_model_type = "openai"):
         self.db = db
         self.embedder = EmbeddingsCreator(embed_model_type=embed_model_type)
 

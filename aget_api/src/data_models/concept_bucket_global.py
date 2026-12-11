@@ -15,9 +15,10 @@ class Bucket(BaseModel):
     """ 
     bucket_id : str = Field(description="Unique Id of the bucket")
     bucket_name : str = Field(description="Semantic name of the bucket")
-    easy_qs_count : int = Field(default=0, description="Count of Easy Questions")
-    medium_qs_count : int = Field(default=0,description="Count of Medium Questions")
-    hard_qs_count : int  = Field(default=0,description="Count of Hard Questions")
+    # easy_qs_count : int = Field(default=0, description="Count of Easy Questions")
+    # medium_qs_count : int = Field(default=0,description="Count of Medium Questions")
+    # hard_qs_count : int  = Field(default=0,description="Count of Hard Questions")
+    count : dict
 
 
 class GlobalConcepBucket(BaseModel):
