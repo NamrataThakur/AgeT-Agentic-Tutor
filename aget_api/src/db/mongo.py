@@ -10,6 +10,18 @@ from dotenv import load_dotenv
 import os
 load_dotenv()
 
+import os
+import sys
+os.pardir
+
+parent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+
+# 2. Append this parent directory to Python's search paths
+if parent_dir not in sys.path:
+    sys.path.append(parent_dir)
+
+from data_models.concept_bucket_global import GlobalConcepBucket
+
 MONGO_URI = os.getenv("MONGODB_URI")
 MONGO_APPNAME = os.getenv("MONGO_APPNAME")
 MONGO_DBNAME = os.getenv("MONGO_DBNAME")
@@ -24,6 +36,7 @@ MONGO_EPISODIC_MEM_COL = os.getenv("MONGO_EPISODIC_MEM_COL")
 MONGO_PROCEDURAL_MEM_COL = os.getenv("MONGO_PROCEDURAL_MEM_COL")
 MONGO_TEMP_SESSION_MEM_COL = os.getenv("MONGO_TEMP_SESSION_MEM_COL")
 MONGO_GLOBAL_BUCKET_COL = os.getenv("MONGO_GLOBAL_BUCKET_COL")
+MONGO_GLOBAL_QS_BANK_VERSION_COL = os.getenv("MONGO_GLOBAL_QS_BANK_VERSION_COL")
 
 
 class MongoDb(Generic[Models]):
@@ -68,6 +81,7 @@ class MongoDb(Generic[Models]):
         self.topic_packet_collection = self.db[MONGO_TOPIC_PACKET_COL]
         self.qs_bank_collection = self.db[MONGO_QS_BANK_COL]
         self.global_bucket_collection = self.db[MONGO_GLOBAL_BUCKET_COL]
+        self.global_qs_bank_version_collection = self.db[MONGO_GLOBAL_QS_BANK_VERSION_COL]
 
         self.episodic_memory_collection = self.db[MONGO_EPISODIC_MEM_COL]
         self.procedural_memory_collection = self.db[MONGO_PROCEDURAL_MEM_COL]
@@ -192,6 +206,8 @@ class MongoDb(Generic[Models]):
                                                         ("prompt_id", 1)
                                                     ]
                                                 )
+
+        self.global_qs_bank_version_collection.create_index([("topic", 1)], unique=True)
 
         print("MongoDB Indices Created Successfully..!")
 
@@ -428,6 +444,80 @@ class MongoDb(Generic[Models]):
 
         except errors.PyMongoError as e:
             print(f"Exception raised while ingesting in global_bucket_collection collection : {str(e)}")
+            raise
+
+
+    #Update the global bucket collection:
+    def update_global_bucket(self, topic_id : str, global_buckets : GlobalConcepBucket):
+
+        global_bucket_data = global_buckets.model_dump(exclude_none=True)
+        update_data = {
+            f"{key}" : value 
+            for key, value in global_bucket_data.items()
+        }
+        print(f"Updated data : {update_data}")
+
+        result = self.db.global_bucket_collection.update_one(
+            {
+                "topic_id" : topic_id
+            },
+            {
+                "$set" : update_data
+            }
+        )
+
+        if result.matched_count == 0 and result.upserted_id is None:
+            raise RuntimeError(f"Failed to update global bucket for topic='{topic_id}'")
+        
+        print("Global Bucket Collection Updated..!")
+
+
+    def upsert_question_bank_version(self, qs_version : List[Models]) -> None:
+        """Upsert single documents into the MongoDB collection.
+
+        Args:
+            qs_bank: List of Pydantic model instances to upsert.
+
+        Raises:
+            ValueError: If qs_version is empty or contains non-Pydantic model items.
+            errors.PyMongoError: If the insertion operation fails.
+        """
+        try:
+            if not qs_version or not all(isinstance(doc, BaseModel) for doc in qs_version):
+                raise ValueError("All documents needs to be pydantic model instances. Please check again.")
+
+            global_qs_version_data = qs_version.model_dump(exclude_none=True)
+            topic = global_qs_version_data["topic"]
+
+            update_data = {
+                f"{key}" : value 
+                for key, value in global_qs_version_data.items()
+            }
+            print(f"Updated data : {update_data}")
+
+            result = self.global_qs_bank_version_collection.update_one(
+                                                                        {
+                                                                            "topic" : topic
+                                                                        },
+                                                                        {
+                                                                            "$inc" : {"question_bank_version" : 1},
+                                                                            "$set" : update_data,
+                                                                            "$setOnInsert" : {
+                                                                                "topic" : topic
+                                                                            }
+                                                                        },
+                                                                        upsert=True
+                                                                    )
+
+            if result.matched_count == 0 and result.upserted_id is None:
+                raise RuntimeError(f"Failed to update global bucket for topic='{topic}'")
+
+            print("Global Question Bank Version Updated..!")
+
+
+
+        except errors.PyMongoError as e:
+            print(f"Exception raised while ingesting in question_bank collection : {str(e)}")
             raise
 
 

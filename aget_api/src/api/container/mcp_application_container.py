@@ -15,7 +15,7 @@ from config.settings import settings
 from question_generator.question_generation_pipeline import QuestionFullGenerationPipeline
 from services.question_bank_service import QsBankService
 from services.bucket_service import BucketService
-from bucket_generator.bucket_regeneration_pipeline import BucketRegenerationPipeline
+from aget_api.src.bucket_generator.bucket_regeneration import BucketRegenerationPipeline
 from bucket_generator.global_bucket_creation import GlobalBucketCreation
 from bucket_generator.bucket_health_checker import BucketHealthChecker
 from question_generator.save_question_bank import QuestionBankSave
