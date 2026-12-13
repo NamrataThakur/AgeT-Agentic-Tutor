@@ -1,4 +1,4 @@
-#
+#This class is not used for retrieval. We are using our custom retrieval class
 
 from dotenv import load_dotenv
 load_dotenv()

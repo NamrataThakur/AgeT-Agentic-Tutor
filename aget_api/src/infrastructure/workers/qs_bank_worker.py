@@ -32,7 +32,12 @@ class QsBankWorker:
         self.event_service = event_service
 
 
-    async def qsbank_worker_execute(self, user_input: str, job_id : str, interview_id: str, user_id : str):
+    async def qsbank_worker_execute(self, 
+                                    user_input: str, 
+                                    job_id : str, 
+                                    interview_id: str, 
+                                    user_id : str,
+                                    topic_id : str):
 
         try:
             #Step 1: Update the Job Status to "running":
@@ -52,7 +57,8 @@ class QsBankWorker:
                                                       context= resume_model)
 
             #Step 3: Start the Question Bank Generation Pipeline:
-            result = await self.qs_service.create_qs_bank(user_input=user_input)
+            result = await self.qs_service.create_qs_bank(user_input=user_input,
+                                                          topic_id=topic_id)
 
             #Step 4: Update the Job Status if execution is completed successfull:
             await self.job_manager.mark_ready(job_id=job_id, result = result.model_dump())

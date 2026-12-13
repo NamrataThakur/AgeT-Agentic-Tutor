@@ -9,146 +9,92 @@ parent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
 if parent_dir not in sys.path:
     sys.path.append(parent_dir)
 
-openai_api_key = os.getenv("OPENAI_API_KEY")
 
-from bucket_generator.bucket_topic_packet_filter import BucketTopicPacketFilter
-from config.settings import settings
+from bucket_generator.bucket_prequisites import BucketFetchRequisites
+from bucket_generator.bucket_health_checker import BucketHealthChecker
+from bucket_generator.bucket_regeneration import BucketRegenerator
+from bucket_generator.global_bucket_creation import GlobalBucketCreation
+from question_generator.save_question_bank import QuestionBankSave
 from db.mongo import MongoDb
-from data_models.question import QuestionAllBatch
-from question_generator.question_bank_generation import QuestionGenerator
+from data_models.concept_bucket_global import GlobalConcepBucket
 
 
 
-class BucketRegenerationPipeline: 
-    def __init__(self, db: MongoDb):
-       self.max_bucket_count = settings.BUCKET_MAX_COUNT
-       self.min_bucket_count = settings.BUCKET_MIN_THRESHOLD
-       self.topic_packet_filtering = BucketTopicPacketFilter()
+class BucketRegenerationPipeline:
+    def __init__(self, db: MongoDb,
+                    bucket_creator : GlobalBucketCreation,
+                    question_saver : QuestionBankSave,
+                    health_checker : BucketHealthChecker
+                ):
 
-       self.db = db
-       self.qs_generator = QuestionGenerator()
+        self.db = db
+        self.health_checker = health_checker
+        self.qs_save = question_saver
+        self.bucket_creator = bucket_creator
 
-
-    def get_prompt(self, difficulty: str, status : str) -> List[dict]:
-    
-        prompt_hash = []
-
-        cursor = self.db.prompt_hash_collection.find_one(
-                                                            {
-                                                                "difficulty" : difficulty,
-                                                                "status" : status
-                                                            },
-                                                            {
-                                                                "_id" : 0,
-                                                                "system_prompt" : 1,
-                                                                "user_prompt" : 1,
-                                                                "prompt_hash" : 1,
-                                                                "difficulty" : 1,
-                                                                "prompt_id" : 1,
-                                                                "version" : 1
-                                                            },
-                                                            sort=
-                                                                [
-                                                                    (
-                                                                        "version" , -1
-                                                                    )
-                                                                ]
-                                                        )
-
-        if cursor is None:
-            raise ValueError(
-                f"No prompt found for difficulty='{difficulty}', status='{status}'"
-            )
-        
-        prompt_hash.append(cursor)
-
-        return prompt_hash
+        self.bucket_regenerator = BucketRegenerator(db = self.db)
+        self.bucket_prequisites = BucketFetchRequisites(db = self.db)
 
 
-    def add_qs_buckets(self, questions_bank : List[Dict], bucket_info : List[Dict]) -> List[Dict]:
-    
-        #---- Concept -> Bucket Name
-        concept_to_bucket = dict()
+    async def bucket_level_regeneration_pipeline(self, topic_id : str, bucket_info : List[Dict]):
 
-        for bucket in bucket_info:
-            for concept in bucket["primary_concepts"]:
-                concept_to_bucket[concept] = {
-                        "bucket_name" : bucket["bucket_name"],
-                        "bucket_id" : bucket["bucket_id"]
-                    }
+        print("Topic Packet is not provided. Fetching from DB..!")
+        topic_packets = self.bucket_prequisites.fetch_topic_packet(topic=topic_id)
 
-            #If the primary concept not found, then use seconday concept
-            for concept in bucket["secondary_concepts"]:
-                if concept not in concept_to_bucket:
-                    concept_to_bucket[concept] = {
-                            "bucket_name" : bucket["bucket_name"],
-                            "bucket_id" : bucket["bucket_id"]
-                        }
-                    
-        
-        #--- Assign bucket name to each question ----
-        for question in questions_bank:
-            primary_concept = question["question"]["primary_concept"]
-            bucket_details = concept_to_bucket.get(primary_concept, "Uncategorized")
-            question["bucket_name"] = bucket_details["bucket_name"]
-            question["bucket_id"] = bucket_details["bucket_id"]
+        #Step 18: Trigger bucket regeneration for them: This will update the Question Bank:
+        regenerated_buckets = await self.bucket_regenerator.bucket_regeneration_pipeline(topic_packets=topic_packets,
+                                                                                           bucket_info=bucket_info)
 
+        if regenerated_buckets == "Bucket Regeneration Completed":
+            print(regenerated_buckets)
 
-        return questions_bank
-    
-    
-    async def bucket_regeneration_pipeline(self, topic_packets : Dict, bucket_info : List[Dict]):
+            #Step 19: Update Global Bucket Collection with the qs generated for each bucket-level count:
+            #Step 22 - 23: Fetch from DB the latest updated question bank:
+            full_qs_bank = self.qs_save.save_qs_bank()
 
-        for bucket in bucket_info:
-            print(f"Bucket regeneration pipeline started for {bucket["bucket_name"]}..!")
+            #Step 24: Update Question Bank Versioning in MongoDB:
+            await self.qs_save.update_question_bank_version(topic=topic_id)
+
+            #Step 19a: Compute the global bucket on this updated question bank:
+            global_bucket = await self.bucket_creator.create_update_global_bucket(topic_id=topic_packets["topic_id"],
+                                                                                    bucket_info=topic_packets["concept_buckets"],
+                                                                                    question_bank = full_qs_bank
+                                                                                )
+
+            #Step 19b: Updating global bucket collection:
+            global_bucket_model = GlobalConcepBucket.model_validate(global_bucket)
+            self.db.update_global_bucket(topic_id=topic_packets["topic_id"], \
+                                            global_buckets=[global_bucket_model])
             
-            #Step 1: Get the distinct unhealthy levels:
-            unhealthy_levels = list(bucket["level"].keys())
+            global_bucket_dict = global_bucket.model_dump()
 
-            #Step 2: Fetch the bucket information from topic packet:
-            entity_buckets = topic_packets["concept_buckets"]
+            #Step 20: Check Bucket Health by fetching from DB: Validate that all buckets are healthy:
+            persisted_bucket = await self.bucket_prequisites.fetch_bucket_bank(topic=topic_packets["topic_id"])
+            global_bucket_health = await self.health_checker.get_bucket_health_report(bucket_details=persisted_bucket[0])
 
-            # for buc in bucket_tp_list:
-            #     if bucket["bucket_id"] == buc["bucket_id"]:
-            #         bucket_concept_info = buc
+            if not global_bucket_health["unhealthy_buckets"]:
+                print("All Buckets Healthy Now..!!")
+            else:
+                print("Some buckets remain unhealthy after regeneration..!")
 
-            bucket_concept_info = [buc for buc in entity_buckets if buc["bucket_id"] == bucket["bucket_id"]]
+        else:
+            raise RuntimeError("Bucket regeneration failed.")
 
-            filtered_topic_packet = await self.topic_packet_filtering.filter_topic_packet(topic_packets=topic_packets,
-                                                                                    bucket=bucket_concept_info[0],
-                                                                                    difficulty=unhealthy_levels)
 
-            #Step 3: For each of the unhealthy levels, fetch the prompt and start the question generation:
-            for level in unhealthy_levels:
-                print(f"Question generation pipeline started for {level} level..!")
-
-                #Step 3a: Get the appropiate prompt considering the difficulty level from the MongoDB:
-                prompt = self.get_prompt(difficulty=level, status="test")
-                print(f"{level} Prompt Version Selected : {prompt[0]['version']}")
-
-                #Step  3b: Total questions to generate depends on the existing question count and the max count for all levels:
-                num_qs_to_generate = self.max_bucket_count - bucket["level"][level]
-                print(f"Total questions to generate for {level} level : {num_qs_to_generate}")
-
-                #Step 3c: Question generation pipeline triggered for this level:
-                new_qsBank = self.qs_generator.generate_question_bank(prompt = prompt, 
-                                                                        topic_info = filtered_topic_packet, 
-                                                                        num_questions=num_qs_to_generate)
+        #Step 21: Return this validated global bucket collection:
+        regenerated_buckets = {
+                                "question_bank": full_qs_bank,
+                                "global_bucket": global_bucket_dict,
+                                "health_report": global_bucket_health,
+                                "fully_healthy": not global_bucket_health["unhealthy_buckets"]
+                            }
+        return regenerated_buckets
                 
-                #Step 3d: Update QS Bank with Bucket info:
-                # new_qsBucket = self.add_qs_buckets(questions_bank=new_qsBank, bucket_info = entity_buckets)
-                # print(f"Total {level} Questions Generated : {len(new_qsBucket)}")
-                for question in new_qsBank:
-                    question["bucket_name"] = bucket["bucket_name"]
-                    question["bucket_id"] = bucket["bucket_id"]
-                print(f"Total {level} Questions Generated : {len(new_qsBank)}")  
 
-                #Step 3e: Insert into DB:
-                qs_model = QuestionAllBatch.model_validate(obj={"question_batch" : new_qsBank})
-                self.db.ingest_question_bank(qs_bank=qs_model.question_batch)
-                print(f"Question Bank for {level} Questions Inserted in MongoDB Successfully..!")
-                print("------------------------------------------------------------------------")
 
-            print(f"Bucket regeneration pipeline completed for {bucket["bucket_name"]}..!")
+    
 
-        return "Bucket Regeneration Completed"
+
+    
+
+    
