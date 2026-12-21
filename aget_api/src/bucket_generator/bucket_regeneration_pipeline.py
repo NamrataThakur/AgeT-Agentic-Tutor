@@ -42,11 +42,11 @@ class BucketRegenerationPipeline:
         topic_packets = self.bucket_prequisites.fetch_topic_packet(topic=topic_id)
 
         #Step 18: Trigger bucket regeneration for them: This will update the Question Bank:
-        regenerated_buckets = await self.bucket_regenerator.bucket_regeneration_pipeline(topic_packets=topic_packets,
+        message, actual_added_counts = await self.bucket_regenerator.bucket_regeneration_pipeline(topic_packets=topic_packets,
                                                                                            bucket_info=bucket_info)
 
-        if regenerated_buckets == "Bucket Regeneration Completed":
-            print(regenerated_buckets)
+        if message == "Bucket Regeneration Completed":
+            print(message)
 
             #Step 19: Update Global Bucket Collection with the qs generated for each bucket-level count:
             #Step 22 - 23: Fetch from DB the latest updated question bank:
@@ -63,7 +63,7 @@ class BucketRegenerationPipeline:
 
             #Step 19b: Updating global bucket collection:
             global_bucket_model = GlobalConcepBucket.model_validate(global_bucket)
-            self.db.update_global_bucket(topic_id=topic_packets["topic_id"], \
+            self.db.update_global_bucket(topic_id=topic_packets["topic_id"],
                                             global_buckets=[global_bucket_model])
             
             global_bucket_dict = global_bucket.model_dump()
@@ -73,7 +73,7 @@ class BucketRegenerationPipeline:
             global_bucket_health = await self.health_checker.get_bucket_health_report(bucket_details=persisted_bucket[0])
 
             if not global_bucket_health["unhealthy_buckets"]:
-                print("All Buckets Healthy Now..!!")
+                print("All Global Buckets are Healthy Now..!!")
             else:
                 print("Some buckets remain unhealthy after regeneration..!")
 
@@ -84,8 +84,10 @@ class BucketRegenerationPipeline:
         #Step 21: Return this validated global bucket collection:
         regenerated_buckets = {
                                 "question_bank": full_qs_bank,
-                                "global_bucket": global_bucket_dict,
+                                "global_bucket": persisted_bucket,
+                                "actual_added_counts" : actual_added_counts,
                                 "health_report": global_bucket_health,
+                                "message" : message,
                                 "fully_healthy": not global_bucket_health["unhealthy_buckets"]
                             }
         return regenerated_buckets
