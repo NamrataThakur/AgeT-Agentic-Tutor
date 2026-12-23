@@ -69,7 +69,8 @@ class GetQuestionBankTool:
                     "user_input" : request.user_input,
                     "job_id" : job.get("job_id"),
                     "user_id" : request.user_id,
-                    "interview_id" : request.interview_id
+                    "interview_id" : request.interview_id,
+                    "topic_id" : request.topic_id
                 }
             )
             return GetQSBankResponse(topic_id=request.topic_id,
@@ -81,13 +82,16 @@ class GetQuestionBankTool:
                                      message=(
                                                 "Question bank isn't available yet. "
                                                 "I'm creating it in the background."
-                                            )
+                                            ),
+                                    qs_bank_version=None
                                     )
         
 
         #Scenario 2: If Question Bank exists for the topic, then first check its freshness:
         qs_bank = existing_qsBank.qs_bank
         bucket_bank = existing_qsBank.bucket_details
+        qs_bank_version = existing_qsBank.qs_bank_version
+        
         kn_hashes = existing_qsBank.existing_hash["kn_hash"]
 
         #Step 3: Get the latest knowledge and prompt hashes stored:
@@ -112,7 +116,8 @@ class GetQuestionBankTool:
                                      bucket_bank=bucket_bank,
                                      job_id=None,
                                      eta_in_secs=None,
-                                     message="Question Bank and Buckets are fresh!"
+                                     message="Question Bank and Buckets are fresh!",
+                                     qs_bank_version=qs_bank_version
                                      )
 
         #Scenario 3: If The question bank is stale (i.e. the hashes dont match), then regenerate the question bank:
@@ -138,7 +143,8 @@ class GetQuestionBankTool:
                                             "The question bank is being refreshed "
                                             "because the underlying knowledge or prompt "
                                             "has changed."
-                                        )
+                                        ),
+                                qs_bank_version=None
                                 )
 
         
