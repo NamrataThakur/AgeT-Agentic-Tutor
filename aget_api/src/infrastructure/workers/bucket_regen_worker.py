@@ -30,9 +30,7 @@ class BucketRegeneratorWorker:
     async def bucket_worker_execute(self, 
                                     bucket_info: list[dict], 
                                     topic_id: str,
-                                    job_id : str,
-                                    user_id : str,
-                                    interview_id : str
+                                    job_id : str
                                 ):
 
         try:
@@ -45,18 +43,19 @@ class BucketRegeneratorWorker:
                                                                             bucket_info=bucket_info, 
                                                                             topic_id=topic_id)
 
-            #Step 2: Update the Job Status if execution is completed successfull:
-            await self.bucket_job_manager.mark_ready(job_id=job_id, result = response["message"])
 
-            #Step 3: Propagate actual additions to ALL active interview snapshots through Redis:
+            #Step 2: Propagate actual additions to ALL active interview snapshots through Redis:
             await self.redis_service.propagate_bucket_regeneration(topic_id=topic_id,
                                                                    job_id=job_id,
                                                                    added_counts=response["actual_added_counts"]
                                                                 )
 
+            #Step 3: Update the Job Status if execution is completed successfull:
+            await self.bucket_job_manager.mark_ready(job_id=job_id, result = response["message"])
+
         except Exception as e:
 
-            #Step 3: Update the job status if exception is raised:
-            await self.qs_job_manager.mark_failed(job_id=job_id, error=str(e))
+            #Step 4: Update the job status if exception is raised:
+            await self.bucket_job_manager.mark_failed(job_id=job_id, error=str(e))
 
             raise

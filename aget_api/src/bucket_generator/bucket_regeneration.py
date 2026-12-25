@@ -99,7 +99,7 @@ class BucketRegenerator:
     
     async def bucket_regeneration_pipeline(self, topic_packets : Dict, bucket_info : List[Dict]):
 
-        actual_added_counts = dict()
+        actual_added_counts = []
 
         for bucket in bucket_info:
             print(f"Bucket regeneration pipeline started for {bucket["bucket_name"]}..!")
@@ -120,9 +120,11 @@ class BucketRegenerator:
                                                                                     bucket=bucket_concept_info[0],
                                                                                     difficulty=unhealthy_levels)
 
+            bucket_dict = dict()
             level_count_dict = dict()
             #Step 3: For each of the unhealthy levels, fetch the prompt and start the question generation:
             for level in unhealthy_levels:
+                
                 print(f"Question generation pipeline started for {level} level..!")
 
                 #Step 3a: Get the appropiate prompt considering the difficulty level from the MongoDB:
@@ -153,7 +155,9 @@ class BucketRegenerator:
                 print(f"Question Bank for {level} Questions Inserted in MongoDB Successfully..!")
                 print("------------------------------------------------------------------------")
 
-            actual_added_counts[bucket["bucket_id"]] = level_count_dict
+            bucket_dict["bucket_id"] = bucket["bucket_id"]
+            bucket_dict["count"] = level_count_dict
+            actual_added_counts.append(bucket_dict)
             print(f"Bucket regeneration pipeline completed for {bucket["bucket_name"]}..!")
 
         return ("Bucket Regeneration Completed", actual_added_counts)
