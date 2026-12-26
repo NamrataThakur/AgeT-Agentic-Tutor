@@ -37,7 +37,9 @@ class KnowledgeServiceNode:
 
             conversation_context.knowledge_context = KnowledgeContext(topic=context["topic"],
                                                 question_bank=context["question_bank"], #Question Bank Loaded
-                                                bucket_count=context["bucket_bank"]) #Bucket Details Loaded 
+                                                bucket_bank=context["bucket_bank"], #Bucket Details Loaded 
+                                                current_qs_bank_version=context["current_qs_bank_version"] #Latest version of the Question Bank Loaded
+                                            )
             
             return {
                 "conversation_context" : conversation_context

@@ -7,6 +7,7 @@ from pymongo import MongoClient
 import warnings
 from collections import defaultdict
 import networkx as nx
+from datetime import datetime
 import json
 import time
 
@@ -57,19 +58,23 @@ from prompts.concept_bucket_generation_prompt import CONCEPT_BUCKET_GENERATION_S
 #Step 11: Entity Bucketing: (Done)
 #Step 12: Update QS Bank with Bucket info: (Done)
 #Step 13: Insert into DB: (Done)
-#Step 14: Create Global Bucket Level Question Count Collection: (Done)
-#Step 15: Insert the Global Bucket Count info into DB: (Done)
-#Step 16: Check Bucket Health by fetching from DB:
-#Step 17: If any bucket-level is below threshold, trigger bucket regeneration for them: This will update the Question Bank:
-#Step 18: Check Bucket Health by fetching from DB (again): Validate that all buckets are healthy:
-#Step 19: Return this validated global bucket collection:
-#Step 20: Fetch from DB the latest updated question bank:
-#Step 21: Save Updated Question Bank in local for downstream tasks: 
+#Step 14: Save Updated Question Bank in local for downstream tasks (Done)
+#Step 15: Create Global Bucket Level Question Count Collection: (Done)
+#Step 16: Insert the Global Bucket Count info into DB: (Done)
+#Step 17: Check Bucket Health by fetching from DB: (Done)
+#Step 18: If any bucket-level is below threshold, trigger bucket regeneration for them: This will update the Question Bank: (Done)
+#Step 19: Check Bucket Health by fetching from DB (again): Validate that all buckets are healthy: (Done)
+#Step 20: Return this validated global bucket collection: (Done)
+#Step 21: Fetch from DB the latest updated question bank: (Done)
+#Step 22: Update the Question Bank Version in Mongodb : (Done)
+
 
 #------------------ STEPS ----------------------------------------------------
 
 class QuestionFullGenerationPipeline:
-    def __init__(self, db: MongoDb , bucket_service : BucketService):
+    def __init__(self, db: MongoDb , 
+                 bucket_service : BucketService, 
+                 question_saver : QuestionBankSave):
 
         
         self.db = db
@@ -78,7 +83,7 @@ class QuestionFullGenerationPipeline:
         #Read the parameter values from the settings.py file:
         self.graph_retrieval = GraphRAGPipeline(db = self.db)
         self.qs_generator = QuestionGenerator()
-        self.qs_save = QuestionBankSave(db = self.db)
+        self.qs_save = question_saver
 
         self.llm = ChatOpenAI(name=settings.MODEL_NAME_QS_GEN, 
                               temperature=settings.MODEL_TEMPERATURE, 
@@ -317,26 +322,40 @@ class QuestionFullGenerationPipeline:
         self.db.ingest_question_bank(qs_bank=hard_qs_model.question_batch)
         print("Question Bank for HARD Questions Inserted in MongoDB Successfully..!")
 
+        #Step 14: Save Question Bank in local for downstream tasks:
+        full_qs_bank = self.qs_save.save_qs_bank()
 
-        #Step 14: Create Global Bucket Level Question Count Collection:
-        global_bucket = await self.bucket_service.bucket_creation(topic_id=topic_packets["topic_id"],
+        #Step 22: Update the Question Bank Version in Mongodb:
+        await self.qs_save.update_question_bank_version(topic=topic_packets["topic_id"],
+                                                        knowledge_hash=knowledge_hash,
+                                                        easy_prompt_hash=easy_prompt[0]["prompt_hash"],
+                                                        medium_prompt_hash=medium_prompt[0]["prompt_hash"],
+                                                        hard_prompt_hash=hard_prompt[0]["prompt_hash"])
+        
+
+        #Step 15: Create Global Bucket Level Question Count Collection:
+        global_bucket = await self.bucket_service.bucket_creation_updation(topic_id=topic_packets["topic_id"],
                                                                 bucket_info=entity_buckets,
                                                                 question_bank = full_qs_bank)
 
-        #Step 15: Insert the Global Bucket Count info into DB:
+        #Step 16: Insert the Global Bucket Count info into DB:
         global_bucket_model = GlobalConcepBucket.model_validate(global_bucket)
         self.db.ingest_global_bucket(global_buckets=[global_bucket_model])
         global_bucket_list = global_bucket.model_dump()
 
-        #Step 16: Check Bucket Health by fetching from DB:
+        #Step 17: Check Bucket Health by fetching from DB:
         global_bucket_health = await self.bucket_service.get_bucket_health(bucket_details=global_bucket_list)
 
-        #Step 17 - 21: If any bucket-level is below threshold, trigger bucket regeneration for them: 
+        #Step 18 - 21: If any bucket-level is below threshold, trigger bucket regeneration for them: 
         # This will update the Question Bank and the global bucket bank:
-        full_qs_bank, global_bucket_list = await self.bucket_service.bucket_regeneration(bucket_health=global_bucket_health,
-                                                                                         topic_packets = topic_packets,
-                                                                                         topic=topic_packets["topic_id"])
-
+        bucket_service_response = await self.bucket_service.bucket_regeneration(bucket_health=global_bucket_health,
+                                                                                topic_packets = topic_packets,
+                                                                                topic=topic_packets["topic_id"]
+                                                                            )
+    
+        if bucket_service_response is not None:                                                                            
+            full_qs_bank = bucket_service_response["question_bank"]
+            global_bucket_list = bucket_service_response["global_bucket"]
 
         #Step 21: Save Question Bank in local for downstream tasks:
         #full_qs_bank = self.qs_save.save_qs_bank()
