@@ -31,7 +31,8 @@ async def handle_message(payload: str):
         interview_id = data.get("interview_id", "")
         job_id = data.get("job_id", "")
         user_id = data.get("user_id", "")
-        message = data["message"]
+        data_message = data["message"]
+        job_type = data["job_type"]
 
         if not interview_id:
             raise ValueError(f"Interview Id cannot be empty..!")
@@ -45,11 +46,41 @@ async def handle_message(payload: str):
         if not job_id:
             raise ValueError(f"Job Id cannot be empty ..!")
 
-
-        await show_continue(interview_id=interview_id,
+        if job_type == "qsBank_generation":
+            await show_continue(interview_id=interview_id,
                             user_id=user_id, 
                             job_id=job_id,
-                            message=message)
+                            message=data_message)
+            
+        elif job_type == "bucket_bank_regeneration":
+            await cl.Message(content=data_message).send()
+
+        else:
+            raise ValueError(f"Invalid Job Type Received in Chainlit : {job_type}")
+
+    elif message == "aget-job-started":
+        interview_id = data.get("interview_id", "")
+        job_id = data.get("job_id", "")
+        user_id = data.get("user_id", "")
+        data_message = data["message"]
+
+        if not interview_id:
+            raise ValueError(f"Interview Id cannot be empty..!")
+
+        if not user_id:
+            raise ValueError(f"User Id cannot be empty ..!")
+
+        if current_interview_id != interview_id or current_user_id != user_id:
+            raise ValueError(f"SSE result received is NOT for the current interview and user.")
+
+        if not job_id:
+            raise ValueError(f"Job Id cannot be empty ..!")
+
+        await cl.Message(content=(f"{data_message}. "
+                                  f"You can continue with the interview.")
+                                ).send()
+
+
 
     else:
         raise ValueError(f"Invalid Message Received: {message}")

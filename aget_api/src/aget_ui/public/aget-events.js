@@ -121,6 +121,56 @@
         eventSource =
             new EventSource(url);
 
+        
+        // ========================================================
+        // JOB STARTED
+        // ========================================================
+
+        eventSource.addEventListener(
+            "job.started",
+            function (event) {
+
+                console.log(
+                    "SSE job.started:",
+                    event.data
+                );
+
+
+                const data =
+                    JSON.parse(event.data);
+
+
+                // ------------------------------------------------
+                // 1. Browser displays notification
+                // ------------------------------------------------
+
+                showNotification(
+                    "Background job started."
+                );
+
+
+                // ------------------------------------------------
+                // 2. Browser → Chainlit
+                // ------------------------------------------------
+                //
+                // Chainlit frontend receives this window message
+                // and forwards it to @cl.on_window_message.
+                //
+
+                window.postMessage(
+                    {
+                        type:
+                            "aget-job-started",
+
+                        data:
+                            data
+                    },
+
+                    window.location.origin
+                );
+            }
+        );
+
 
         // ========================================================
         // JOB COMPLETED
