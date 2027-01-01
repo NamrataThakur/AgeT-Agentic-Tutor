@@ -15,7 +15,7 @@ from config.settings import settings
 from question_generator.question_generation_pipeline import QuestionFullGenerationPipeline
 from services.question_bank_service import QsBankService
 from services.bucket_service import BucketService
-from aget_api.src.bucket_generator.bucket_regeneration import BucketRegenerationPipeline
+from aget_api.src.bucket_generator.bucket_regeneration_pipeline import BucketRegenerationPipeline
 from bucket_generator.global_bucket_creation import GlobalBucketCreation
 from bucket_generator.bucket_health_checker import BucketHealthChecker
 from question_generator.save_question_bank import QuestionBankSave
@@ -32,10 +32,11 @@ from infrastructure.background.registry import WorkerRegistry
 
 #---- Worker --------
 from infrastructure.workers.qs_bank_worker import QsBankWorker
-from infrastructure.workers.bucket_regen_worker import BucketRegenWorker
+from infrastructure.workers.bucket_regen_worker import BucketRegeneratorWorker
 
 from knowledge_mcp.tools.get_question_bank import GetQuestionBankTool
 from knowledge_mcp.tools.create_question_bank import CreateQuestionBankTool
+from knowledge_mcp.tools.regenerate_bucket import BucketGeneratorTool
 
 
 
@@ -56,9 +57,12 @@ class MCPApplicationContainer:
         # 3. Bucket Specific Objects:
         # ==================================================
         self.bucket_creator = GlobalBucketCreation()
-        bucket_regen = BucketRegenerationPipeline(db = self.db)
         bucket_health_checker = BucketHealthChecker(threshold = settings.BUCKET_MIN_THRESHOLD)
         question_saver = QuestionBankSave(db = self.db)
+        bucket_regen = BucketRegenerationPipeline(db = self.db,
+                                                  bucket_creator=self.bucket_creator,
+                                                  question_saver=question_saver,
+                                                  health_checker=bucket_health_checker)
 
         # ==================================================
         # 4. Services
@@ -76,7 +80,8 @@ class MCPApplicationContainer:
         # =================================================
         qs_gen = QuestionFullGenerationPipeline(db=self.db, 
                                                 bucket_service=self.bucket_service, 
-                                                question_saver=question_saver)
+                                                question_saver=question_saver,
+                                                bucket_regen=bucket_regen)
 
         self.question_bank_gen_service = QsBankService(db = self.db,
                                                     qs_generator=qs_gen,
@@ -104,6 +109,15 @@ class MCPApplicationContainer:
         self.worker_registry.register(task_name="create_question_bank",
                                         worker=self.qs_gen_worker)
 
+
+        self.bucket_regen_worker = BucketRegeneratorWorker(bucket_pipeline=bucket_regen,
+                                                           job_manager=self.job_manager,
+                                                           redis_service=self.redis_service,
+                                                           event_service=self.event_service)
+
+        self.worker_registry.register(task_name="regenerate_bucket",
+                                        worker=self.bucket_regen_worker)
+
         # =================================================
         # 8. Background Executor
         # =================================================
@@ -116,8 +130,11 @@ class MCPApplicationContainer:
                                                           job_manager=self.job_manager,
                                                           executor=self.background_executor)
 
-        self.create_question_bank_tool = CreateQuestionBankTool(qs_service=self.question_bank_gen_service,
-                                                                job_manager=self.job_manager,
+        self.create_question_bank_tool = CreateQuestionBankTool(job_manager=self.job_manager,
                                                                 executor=self.background_executor)
+
+        self.bucket_regenerator_tool = BucketGeneratorTool(job_manager=self.job_manager,
+                                                            executor=self.background_executor,
+                                                            event_service=self.event_service)
 
         
