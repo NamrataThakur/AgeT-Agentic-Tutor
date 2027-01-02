@@ -70,10 +70,22 @@ def failure_check_router(state: AgentState):
 
     resume_state = state["resume_state"]
     if resume_state:
-        #The graph will end but the interview will be paused:
+        #TO DO
 
         return "agent_failure"
 
     #The graph and the interview will continue:
     return "agent_success"
+
+
+def input_check_router(state: AgentState):
+
+    user_input = state["user_input"]
+    expected = state["expected_input"]
+
+    if not user_input or not expected:
+        return "general_input"
+
+    #The graph and the interview will continue:
+    return "expected_input"
     

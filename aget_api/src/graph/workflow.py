@@ -9,7 +9,7 @@ if parent_dir not in sys.path:
     sys.path.append(parent_dir)
 
 from langgraph.graph import StateGraph, START, END
-from graph.router import decision_router, topic_router, resume_router, pause_router, failure_check_router
+from graph.router import decision_router, topic_router, resume_router, pause_router, failure_check_router, input_check_router
 from graph.state import AgentState
 from nodes.planner_node import PlannerNode
 from nodes.executor_node import ExecutorNode
@@ -44,7 +44,7 @@ class GraphBuilder:
         # knowledge_service = KnowledgeService() #MCP for the knowledge base
         
         #Adding Nodes in the graph:
-        graph.add_node("input_processing", self.nodes["input_processor"].execute)
+        graph.add_node("input_processing", self.nodes["input_processor"].execute) #Input will be proccessed and check for alignment with AgeT's capabilities
         graph.add_node("intent_detection", self.nodes["intent_detector"].execute) #Intent and Topic Will be detected
         graph.add_node("knowledge_service", self.nodes["knowledge_node"].execute)
         graph.add_node("memory_loader", self.nodes["memory_loader"].execute)
@@ -56,7 +56,14 @@ class GraphBuilder:
 
         #Adding edges:
         graph.add_edge(START, "input_processing")
-        graph.add_edge("input_processing", "memory_loader")
+        graph.add_conditional_edges("input_processing",
+                                    input_check_router,
+                                    {
+                                        "expected_input" : "memory_loader",
+                                        "general_input" : END
+                                    })
+        
+        # graph.add_edge("input_processing", "memory_loader")
         graph.add_conditional_edges("memory_loader",
                                     resume_router,
                                     {
@@ -64,7 +71,6 @@ class GraphBuilder:
                                         "failed" : "failure_handler",
                                         "general_workflow" : "intent_detection" 
                                     })
-        graph.add_edge("failure_handler", END)
         
         # Intent Detection Returns Command[Literal["topic_router", "__end__"]]
         # Note: No explicit edges are needed out of "intent_detection" or "topic_router"!
@@ -90,10 +96,11 @@ class GraphBuilder:
                                     failure_check_router,
                                     {
                                         "agent_success" : "memory_update", #Memory needs to be updated before routing
-                                        "agent_failure" : END
+                                        "agent_failure" : "failure_handler" #If any agent fails, route to failure handler
                                     })
         
         #graph.add_edge("executor", "memory_update") 
+        graph.add_edge("failure_handler", END)
 
         graph.add_conditional_edges("memory_update",
                                     decision_router,

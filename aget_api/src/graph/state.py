@@ -41,6 +41,10 @@ class AgentState(TypedDict, total = False):
     #---- After Input Processing -----:
     user_input : str
 
+    #---- Input Aligned with AgeT's capabilities -----:
+    expected_input : bool
+    verification_justification : str
+
     #---- Resume Graph After Pausing Interview -----:
     resume_state : ResumeState | None
 
